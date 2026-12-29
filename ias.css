@@ -1,0 +1,66 @@
+/* Immediate Alert System: a few extras on top of Nomad UI. Everything uses Nomad's own colours and font */
+
+/* the alert card at the top of a page sits on a light panel. Red text for a live alert, blue for a test */
+.card.ias-live, .card.ias-test, .card.ias-clear { padding: 20px 22px; border-radius: var(--radius); background: var(--subtle); }
+#more { display: contents; }
+.ias-kicker { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); }
+.ias-live .ias-kicker { color: var(--err); }
+.ias-test .ias-kicker { color: var(--primary); }
+.ias-clear .ias-kicker { color: var(--accent); }
+.ias-big { margin: 0 0 6px; font-size: clamp(26px, 3.4vw, 36px); line-height: 1.15; font-weight: 600; color: var(--head); }
+.ias-sub { margin: 0 0 14px; font-size: 17px; color: var(--text); }
+.ias-meta { margin: 0; font-size: 14px; color: var(--text-dim); }
+.ias-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.btn-primary.ias-red { background: var(--err); color: #fff; }
+.btn-primary.ias-red:hover { filter: brightness(.92); background: var(--err); }
+
+/* list of alerts */
+.ias-id { font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--text-dim); font-size: 13.5px; overflow-wrap: anywhere; }
+.item h3 .item-tag + .item-tag { margin-left: 6px; }
+
+/* IAID split into its parts */
+.ias-parts { gap: 10px 28px; }
+.ias-parts .stat-num { font-size: 22px; letter-spacing: .02em; overflow-wrap: anywhere; }
+
+/* the Morse header, shown as letters. The one being played lights up */
+.ias-morse { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 0; }
+.ias-morse .mw { display: flex; flex-wrap: wrap; gap: 3px; }
+.ias-morse .mc { min-width: 22px; padding: 3px 5px; border-radius: var(--radius); background: var(--subtle); color: var(--text-dim); font-size: 14px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; transition: background var(--t), color var(--t); }
+:is(.ias-live, .ias-test, .ias-clear) :is(.ias-morse .mc, .ias-ticker) { background: var(--card); }
+.ias-morse .mc.on { background: var(--primary); color: var(--on-primary); }
+.ias-live .ias-morse .mc.on { background: var(--err); color: #fff; }
+
+/* the line of text that runs along the bottom of screens */
+.ias-ticker { overflow: hidden; white-space: nowrap; border-radius: var(--radius); background: var(--subtle); padding: 10px 0; font-weight: 600; color: var(--head); }
+.ias-ticker span { display: inline-block; padding-left: 100%; animation: ias-tick var(--secs, 24s) linear infinite; }
+@keyframes ias-tick { to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .ias-ticker { white-space: normal; padding: 10px 14px; } .ias-ticker span { padding-left: 0; animation: none; } }
+
+/* full screen view for TVs and big screens */
+.ias-screen { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-rows: 1fr auto; background: #b3372f; color: #fff; font-family: var(--ui-font); }
+.ias-screen.test { background: #17338f; }
+.ias-screen .in { display: flex; flex-direction: column; justify-content: center; gap: 2vh; padding: 6vh 6vw; }
+.ias-screen .top { display: flex; align-items: center; gap: 14px; font-size: min(3vh, 2.4vw); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .9; }
+.ias-screen .top img { width: min(7vh, 6vw); height: auto; border-radius: var(--radius); }
+.ias-screen h2 { margin: 0; font-size: min(12vh, 8vw); line-height: 1.02; font-weight: 600; color: #fff; }
+.ias-screen .detail { margin: 0; font-size: min(5vh, 3.6vw); }
+.ias-screen .ias-morse .mc { background: rgb(255 255 255 / .16); color: #fff; font-size: min(2.6vh, 2vw); }
+.ias-screen .ias-morse .mc.on { background: #fff; color: #b3372f; }
+.ias-screen.test .ias-morse .mc.on { color: #17338f; }
+.ias-screen .ias-ticker { border-radius: 0; background: #fff; color: #1c1d20; font-size: min(4.6vh, 3.4vw); padding: 2vh 0; }
+.ias-screen .x { position: absolute; top: 2vh; right: 2vw; background: rgb(255 255 255 / .16); color: #fff; box-shadow: none; }
+.ias-screen .x:hover { background: rgb(255 255 255 / .28); }
+
+/* lookup + admin */
+.ias-lookup { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.ias-lookup .form-field { flex: 1 1 320px; margin: 0; }
+.ias-lookup input { text-transform: uppercase; letter-spacing: .02em; }
+.ias-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 18px; }
+.ias-count { font-size: 13px; color: var(--text-dim); margin-top: 4px; }
+.ias-lbl { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ias-lbl button { background: none; border: 0; padding: 0; color: var(--link); font: inherit; font-size: 13.5px; cursor: pointer; text-decoration: underline; white-space: nowrap; }
+.ias-sendbar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; margin-bottom: 20px; padding: 14px 18px; border-radius: var(--radius); background: var(--card); box-shadow: 0 0 0 1px var(--border), 0 6px 24px rgb(0 0 0 / .12); }
+.ias-sendbar .ias-id { font-size: 15px; color: var(--head); font-weight: 600; }
+dialog.ias-dlg { border: 0; border-radius: var(--radius); padding: 22px; max-width: 480px; width: calc(100% - 32px); background: var(--card); color: var(--text); box-shadow: 0 10px 40px rgb(0 0 0 / .25); }
+dialog.ias-dlg::backdrop { background: rgb(0 0 0 / .55); }
+dialog.ias-dlg h2 { margin-top: 0; }

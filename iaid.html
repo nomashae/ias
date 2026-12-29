@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IAID lookup, Immediate Alert System</title>
+<meta name="description" content="Read any Immediate Alert Identifier (IAID): when the alert went out, what kind of emergency it is and what to do">
+<link rel="canonical" href="https://ias.nomashae.org/iaid.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Republic of Nomashae">
+<meta property="og:title" content="IAID lookup">
+<meta property="og:description" content="Read any Immediate Alert Identifier (IAID): when the alert went out, what kind of emergency it is and what to do">
+<meta property="og:image" content="https://ias.nomashae.org/brand/ias-mark-512.png">
+<meta property="og:image:alt" content="IAS logo">
+<link rel="icon" type="image/svg+xml" href="brand/ias-mark.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="brand/favicon-32.png">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
+<script src="https://www.nomashae.org/site.js"></script>
+<link rel="stylesheet" href="https://nomadui.nomashae.org/css.css">
+<link rel="stylesheet" href="ias.css">
+</head>
+
+<body>
+
+<topbar></topbar>
+
+<site-header title="Immediate Alert System" subtitle="Run by Nomashae National Media" dark-toggle></site-header>
+
+<page-layout>
+
+  <side-bar>
+    <side-section title="On this page">
+      <side-link href="#lookup">Look up an IAID</side-link>
+      <side-link href="#how">How an IAID works</side-link>
+      <side-link href="#kinds">Kinds and details</side-link>
+      <side-link href="./">All alerts</side-link>
+    </side-section>
+  </side-bar>
+
+  <page-main>
+
+    <nm-card id="lookup" title="IAID Lookup">
+      <nm-lede>Every alert has an IAID (Immediate Alert Identifier). Type or paste one to see what it means. You can leave out the hyphens</nm-lede>
+      <form class="ias-lookup" id="f">
+        <div class="form-field"><label for="q">IAID</label><input type="text" id="q" autocomplete="off" spellcheck="false" placeholder="29122026-HEAT-0001-H3-06DYF"></div>
+        <button class="btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Look up</button>
+      </form>
+      <div id="out" aria-live="polite"></div>
+    </nm-card>
+
+    <nm-card id="how" title="How an IAID works">
+      <nm-lede>Take 29122026-HEAT-0001-H3-06DYF</nm-lede>
+      <nm-items divided>
+        <nm-item num="1" title="Date: 29122026">The day, month and year the alert went out, in CEST</nm-item>
+        <nm-item num="2" title="Kind: HEAT">Four letters for the kind of emergency. Alerts that don't fit a kind are custom alerts and have no letters here</nm-item>
+        <nm-item num="3" title="Number: 0001">Every alert gets the next number, starting at 0001. Tests have their own count with a T in front, like T0001</nm-item>
+        <nm-item num="4" title="Detail: H3">Two characters that say more about the emergency, like how hot it will get. Custom alerts have no detail</nm-item>
+        <nm-item num="5" title="Info: 06DYF">What to do and how long the alert lasts, packed into five characters. The last one is a check character, so a mistyped IAID shows up. If there is nothing to pack, or the code does not check out, this part reads NOINFORMATION</nm-item>
+      </nm-items>
+      <nm-notice tag="Morse code"><p>Every alert starts with "IAS" and its IAID in Morse code. Tests start with "IAS TEST"</p></nm-notice>
+    </nm-card>
+
+    <nm-card id="kinds" title="Kinds and Details">
+      <div id="kind-list"></div>
+    </nm-card>
+
+  </page-main>
+
+</page-layout>
+
+<site-footer></site-footer>
+<nm-toast></nm-toast>
+
+<script src="https://nomadui.nomashae.org/js.js"></script>
+<script src="firebase-config.js"></script>
+<script type="module">
+import { decode, PRESETS } from './iaid.js';
+import { esc, nomadReady, iconFor, playAlert, unlock, morse, header } from './common.js';
+await nomadReady();
+const $ = id => document.getElementById(id);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+$('kind-list').innerHTML = '<div class="items divided">' + PRESETS.map(p => `<div class="item"><h3><i class="fa-solid fa-${p.icon}"></i>${esc(p.name)}<span class="item-tag">${p.code}</span></h3>
+  <p>${p.details.map(d => `<b>${d[0]}</b> ${esc(d[1])}`).join('<br>')}</p></div>`).join('')
+  + `<div class="item"><h3><i class="fa-solid fa-bullhorn"></i>Custom alert</h3><p>Anything else. No kind and no detail in the IAID</p></div></div>`;
+
+const Dp = import('./db.js').catch(() => null);
+let player = null;
+
+async function show(q) {
+  const out = $('out');
+  player?.stop();
+  if (!q.trim()) { out.innerHTML = ''; return; }
+  const p = decode(q);
+  if (!p) { out.innerHTML = `<div class="notice" style="margin-top:16px"><span class="tag">Not an IAID</span><p>Check it and try again</p></div>`; return; }
+  const segs = p.iaid.split('-');
+  const names = p.preset === 'CUST' ? ['Date', 'Number', 'Info'] : ['Date', 'Kind', 'Number', 'Detail', 'Info'];
+  const info = p.info
+    ? `<div class="item"><h3>What to do</h3><p>${p.info.instructions.length ? p.info.instructions.map(esc).join('<br>') : 'Nothing given'}</p></div><div class="item"><h3>Lasts</h3><p>${esc(p.info.duration)}</p></div>`
+    : `<div class="item"><h3>Info</h3><p>${p.infoFailed ? 'NOINFORMATION. The info code does not check out, so the IAID may be mistyped' : 'NOINFORMATION. This alert carries no extra info'}</p></div>`;
+  out.innerHTML = `<div class="stats ias-parts" style="margin-top:20px">${segs.map((s, i) => `<div class="stat"><span class="stat-num">${esc(s)}</span><span class="stat-label">${names[i]}</span></div>`).join('')}</div>
+    <div class="items divided" style="margin-top:16px">
+      <div class="item"><h3>Sent</h3><p>${p.day} ${MONTHS[p.month - 1]} ${p.year}</p></div>
+      <div class="item"><h3>Kind</h3><p>${esc(p.presetName)}${p.detailName ? ', ' + esc(p.detailName) : ''}</p></div>
+      <div class="item"><h3>Type</h3><p>${p.test ? 'Test' : 'Live'}, number ${p.number}</p></div>
+      ${info}
+    </div>
+    <div id="m"></div>
+    <div class="ias-acts"><button class="btn-ghost" id="hear" type="button"><i class="fa-solid fa-play"></i> Hear the Morse</button><span id="found"></span></div>`;
+  morse.render($('m'), header(p.iaid, p.test));
+  $('hear').onclick = () => {
+    unlock();
+    if (player) { player.stop(); return; }
+    player = playAlert({ iaid: p.iaid, test: p.test }, $('m'), st => {
+      $('hear').innerHTML = st === 'idle' ? '<i class="fa-solid fa-play"></i> Hear the Morse' : '<i class="fa-solid fa-stop"></i> Stop';
+      if (st === 'idle') player = null;
+    });
+  };
+  history.replaceState(null, '', '?id=' + encodeURIComponent(p.iaid));
+  const D = await Dp;
+  if (D) {
+    try {
+      const a = await D.getAlert(p.iaid);
+      $('found').innerHTML = a ? `<a class="btn-primary" href="alert.html?id=${encodeURIComponent(p.iaid)}"><i class="fa-solid fa-arrow-right"></i> Open this alert</a>` : '<span class="ias-meta">No alert with this IAID was found on this site</span>';
+    } catch { }
+  }
+}
+$('f').onsubmit = e => { e.preventDefault(); show($('q').value); };
+const start = new URLSearchParams(location.search).get('id');
+if (start) { $('q').value = start; show(start); }
+</script>
+</body>
+</html>

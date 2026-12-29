@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Send an Alert, Immediate Alert System</title>
+<meta name="description" content="Send an alert on the Immediate Alert System. Admins only">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="brand/ias-mark.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="brand/favicon-32.png">
+<script src="https://www.nomashae.org/site.js"></script>
+<link rel="stylesheet" href="https://nomadui.nomashae.org/css.css">
+<link rel="stylesheet" href="ias.css">
+</head>
+
+<body>
+
+<topbar></topbar>
+
+<site-header title="Immediate Alert System" subtitle="Send an alert. Admins only" dark-toggle></site-header>
+
+<page-layout>
+
+  <side-bar>
+    <side-section title="On this page">
+      <side-link href="#new">New alert</side-link>
+      <side-link href="#preview">Preview</side-link>
+      <side-link href="#sent">Sent alerts</side-link>
+      <side-link href="./">Public page</side-link>
+    </side-section>
+  </side-bar>
+
+  <page-main>
+    <div id="app"><nm-card><p>Loading</p></nm-card></div>
+  </page-main>
+
+</page-layout>
+
+<site-footer></site-footer>
+<nm-toast></nm-toast>
+
+<script src="https://nomadui.nomashae.org/js.js"></script>
+<script src="firebase-config.js"></script>
+<script type="module">
+import { PRESETS, CUSTOM, INSTRUCTIONS, DURATIONS, durationName, preset, detailName, encode, dateCode, header } from './iaid.js';
+import { esc, when, title, nomadReady, iconFor, toast, defaultDisplay, defaultSpeech, playAlert, unlock, morse } from './common.js';
+await nomadReady();
+const $ = id => document.getElementById(id);
+const app = $('app');
+
+let D;
+try { D = await import('./db.js'); }
+catch (e) { app.innerHTML = '<div class="card"><h2>Something went wrong</h2><p>Could not connect to the database. Reload the page</p></div>'; throw e; }
+
+function login() {
+  app.innerHTML = `<div class="card"><h2>Sign in</h2><p class="lede">Use your eServices admin account</p>
+    <form id="login">
+      <div class="form-field"><label for="em">Email</label><input type="email" id="em" autocomplete="username" required></div>
+      <div class="form-field"><label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password" required></div>
+      <button class="btn-primary" type="submit"><i class="fa-solid fa-right-to-bracket"></i> Sign in</button>
+    </form></div>`;
+  $('login').onsubmit = async e => {
+    e.preventDefault();
+    try { await D.signIn($('em').value.trim(), $('pw').value); }
+    catch { toast('Sign in failed', true); }
+  };
+}
+
+let counter = { live: 0, test: 0 };
+// The spoken message is recorded once here (voice.js, Piper) and saved with the alert, so every page plays the same recording
+let V = null;
+async function recordFor(text, progress) {
+  V = V || await import('./voice.js');
+  const bytes = await V.record(text, progress);
+  $('c-speech').textContent = bytes.length ? `${Math.round(bytes.length / V.RATE)} seconds when read out` : '';
+  return bytes;
+}
+let touched = { display: false, speech: false };
+let player = null;
+
+function read() {
+  const test = document.querySelector('input[name=type]:checked').value === 'test';
+  const p = $('preset').value;
+  const custom = p === CUSTOM;
+  const flags = [...document.querySelectorAll('#ins input:checked')].map(x => +x.value).sort((a, b) => a - b);
+  return {
+    test, preset: p, custom,
+    presetName: custom ? 'Custom alert' : preset(p).name,
+    title: custom ? ($('title').value.trim() || 'Alert') : preset(p).name,
+    detail: custom ? '' : $('detail').value,
+    detailName: custom ? '' : detailName(p, $('detail').value),
+    flags, dur: +$('dur').value, instructions: flags.map(f => INSTRUCTIONS[f]),
+  };
+}
+// The full alert for a given number. {IAID} in the texts becomes the real IAID
+function build(f, n, issuedAt = new Date()) {
+  const iaid = encode({ date: dateCode(issuedAt), preset: f.preset, test: f.test, number: n, detail: f.detail, flags: f.flags, dur: f.dur });
+  const expiresAt = f.dur ? new Date(issuedAt.getTime() + DURATIONS[f.dur] * 3600e3) : null;
+  const base = { ...f, iaid, number: n, issuedAt, expiresAt };
+  delete base.custom;
+  const disp = touched.display ? $('display').value : defaultDisplay({ ...base, iaid: '{IAID}' });
+  const speech = touched.speech ? $('speech').value : defaultSpeech(base);
+  return { ...base, infoCode: iaid.split('-').pop(), display: disp.replaceAll('{IAID}', iaid).trim(), speech: speech.replaceAll('{IAID}', iaid).trim() };
+}
+const next = f => (f.test ? counter.test : counter.live) + 1;
+
+function refresh() {
+  const f = read();
+  $('f-detail').hidden = f.custom;
+  $('f-title').hidden = !f.custom;
+  $('type-hint').textContent = f.test ? 'Tests are marked as tests everywhere and start with "IAS TEST" in Morse' : 'A live alert goes out to everyone as a real emergency';
+  const a = build(f, next(f));
+  if (!touched.display) $('display').value = defaultDisplay({ ...a, iaid: '{IAID}' });
+  if (!touched.speech) $('speech').value = a.speech;
+  const segs = a.iaid.split('-');
+  const names = f.custom ? ['Date', 'Number', 'Info'] : ['Date', 'Kind', 'Number', 'Detail', 'Info'];
+  $('parts').innerHTML = segs.map((s, i) => `<div class="stat"><span class="stat-num">${esc(s)}</span><span class="stat-label">${names[i]}</span></div>`).join('');
+  $('num-hint').textContent = `${f.test ? 'T' : ''}${String(next(f)).padStart(4, '0')} is the next free number. If someone else sends an alert first, yours gets the one after`;
+  $('bar-id').textContent = a.iaid;
+  $('send').innerHTML = `<i class="fa-solid fa-paper-plane"></i> ${f.test ? 'Send test alert' : 'Send live alert'}`;
+  $('send').classList.toggle('ias-red', !f.test);
+  $('preview').className = 'card ' + (f.test ? 'ias-test' : 'ias-live');
+  $('pv-kind').innerHTML = `<i class="fa-solid fa-${iconFor(f.preset)}"></i> ${f.test ? 'Test alert' : 'Immediate alert'}`;
+  $('pv-title').textContent = a.title;
+  $('pv-detail').textContent = a.detailName;
+  if (!player) morse.render($('morse'), header(a.iaid, a.test));
+  const span = $('ticker').firstElementChild;
+  span.textContent = a.display;
+  span.style.setProperty('--secs', Math.max(14, Math.round(a.display.length / 6)) + 's');
+  $('c-display').textContent = `${a.display.length} characters`;
+  return a;
+}
+
+async function panel(u) {
+  if (!(await D.isAdmin(u.uid).catch(() => false))) {
+    app.innerHTML = `<div class="card"><h2>No access</h2><p>This account is not an admin</p><button class="btn-ghost" id="so" type="button">Sign out</button></div>`;
+    $('so').onclick = () => D.signOut();
+    return;
+  }
+  app.innerHTML = `
+  <div class="card" id="new">
+    <div class="ias-lbl"><h2 style="margin:0">New Alert</h2><button type="button" id="out">Sign out ${esc(u.email || '')}</button></div>
+    <form id="form" novalidate style="margin-top:16px">
+      <div class="form-field"><label id="l-type">Type</label>
+        <div class="cat-selector" role="radiogroup" aria-labelledby="l-type">
+          <input class="cat-opt" type="radio" name="type" id="type-test" value="test" checked><label class="cat-lbl" for="type-test">Test</label>
+          <input class="cat-opt" type="radio" name="type" id="type-live" value="live"><label class="cat-lbl" for="type-live">Live</label>
+        </div>
+        <div class="ias-count" id="type-hint"></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-field"><label for="preset">Kind of emergency</label><select id="preset">${PRESETS.map(p => `<option value="${p.code}">${esc(p.name)} (${p.code})</option>`).join('')}<option value="${CUSTOM}">Custom alert</option></select></div>
+        <div class="form-field" id="f-detail"><label for="detail">Detail</label><select id="detail"></select></div>
+        <div class="form-field" id="f-title" hidden><label for="title">Title</label><input type="text" id="title" maxlength="60" placeholder="Shown as the alert's name"></div>
+      </div>
+      <div class="form-field"><label id="l-ins">What should people do? <span class="opt">(packed into the IAID)</span></label>
+        <div class="ias-checks" role="group" aria-labelledby="l-ins" id="ins">${INSTRUCTIONS.map((t, i) => `<label class="check"><input type="checkbox" value="${i}"><span>${esc(t)}</span></label>`).join('')}</div>
+      </div>
+      <div class="form-field"><label for="dur">How long does it last? <span class="opt">(packed into the IAID, it ends on its own after this)</span></label>
+        <select id="dur">${DURATIONS.map((h, i) => `<option value="${i}"${i === 6 ? ' selected' : ''}>${durationName(i)}</option>`).join('')}</select>
+      </div>
+      <div class="form-field"><div class="ias-lbl"><label for="display">Display text <span class="opt">(runs along the bottom of screens, {IAID} becomes the IAID)</span></label><button type="button" id="re-display">Write it for me</button></div>
+        <textarea id="display" rows="3" maxlength="400"></textarea><div class="ias-count" id="c-display"></div>
+      </div>
+      <div class="form-field"><div class="ias-lbl"><label for="speech">Spoken message (TTS) <span class="opt">(recorded once with a natural voice when you send, then played after the Morse on every page)</span></label><button type="button" id="re-speech">Write it for me</button></div>
+        <textarea id="speech" rows="5" maxlength="1200"></textarea><div class="ias-count" id="c-speech"></div>
+      </div>
+    </form>
+  </div>
+
+  <div class="card" id="preview">
+    <h2>Preview</h2>
+    <p class="ias-kicker" id="pv-kind"></p>
+    <p class="ias-big" id="pv-title"></p>
+    <p class="ias-sub" id="pv-detail"></p>
+    <div class="stats ias-parts" id="parts"></div>
+    <p class="ias-count" id="num-hint"></p>
+    <div id="morse"></div>
+    <div class="ias-ticker" id="ticker" style="margin-top:16px"><span></span></div>
+    <div class="ias-acts"><button class="btn-ghost" type="button" id="play"><i class="fa-solid fa-play"></i> Play Morse and message</button><button class="btn-ghost" type="button" id="listen"><i class="fa-solid fa-volume-high"></i> Message only</button></div>
+  </div>
+
+  <div class="ias-sendbar"><span>Will go out as <span class="ias-id" id="bar-id"></span></span><button class="btn-primary" type="button" id="send"></button></div>
+
+  <div class="card" id="sent"><h2>Sent Alerts</h2><div id="sent-list"><p class="empty">Loading</p></div></div>
+
+  <dialog class="ias-dlg" id="confirm"><form method="dialog">
+    <h2>Send a live alert?</h2>
+    <p>This is not a test. It goes out to everyone straight away and shows on ias.nomashae.org</p>
+    <p class="ias-id" id="confirm-id"></p>
+    <div class="form-field"><label for="confirm-word">Type SEND to confirm</label><input type="text" id="confirm-word" autocomplete="off"></div>
+    <div class="ias-acts"><button class="btn-ghost" value="no">Cancel</button><button class="btn-primary ias-red" value="yes" id="confirm-go" disabled><i class="fa-solid fa-paper-plane"></i> Send live alert</button></div>
+  </form></dialog>`;
+
+  $('out').onclick = () => D.signOut();
+  const fillDetail = () => {
+    const p = preset($('preset').value);
+    $('detail').innerHTML = p ? p.details.map(d => `<option value="${d[0]}">${esc(d[1])} (${d[0]})</option>`).join('') : '';
+  };
+  fillDetail();
+  $('form').addEventListener('input', e => {
+    if (e.target.id === 'display') touched.display = true;
+    if (e.target.id === 'speech') touched.speech = true;
+    if (e.target.id === 'preset') fillDetail();
+    refresh();
+  });
+  $('form').addEventListener('change', e => { if (e.target.id === 'preset') fillDetail(); refresh(); });
+  $('re-display').onclick = () => { touched.display = false; refresh(); };
+  $('re-speech').onclick = () => { touched.speech = false; refresh(); };
+  const LABEL = { play: '<i class="fa-solid fa-play"></i> Play Morse and message', listen: '<i class="fa-solid fa-volume-high"></i> Message only' };
+  const hear = async (id, opt) => {
+    unlock();
+    const was = player;
+    if (player) { player.stop(); if (was.id === id) return; }
+    const a = refresh();
+    const btn = $(id);
+    const me = { id, stop() { this.stopped = true; } };
+    player = me;
+    try { a.recording = await recordFor(a.speech, pc => { if (player === me) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Getting the voice ready${pc ? ' ' + Math.round(pc * 100) + '%' : ''}`; }); }
+    catch (e) { console.error(e); toast('The voice could not be made: ' + (e.message || e), true); }
+    if (me.stopped || player !== me) { btn.innerHTML = LABEL[id]; return; }
+    const p = playAlert(a, $('morse'), st => {
+      btn.innerHTML = st === 'idle' ? LABEL[id] : '<i class="fa-solid fa-stop"></i> Stop';
+      if (st === 'idle' && player === p) player = null;
+    }, opt);
+    p.id = id; player = p;
+  };
+  $('play').onclick = () => hear('play');
+  $('listen').onclick = () => hear('listen', { morse: false });
+  $('send').onclick = send;
+
+  try { counter = await D.peekCounter(); } catch (e) { console.error(e); toast('Could not read the alert count', true); }
+  refresh();
+  loadSent();
+}
+
+async function send() {
+  const f = read();
+  if (f.custom && !$('title').value.trim()) { toast('Give the custom alert a title', true); $('title').focus(); return; }
+  const preview = refresh();
+  if (!preview.display) { toast('Write the display text', true); return; }
+  if (f.test) {
+    if (!confirm(`Send test alert ${preview.iaid}?`)) return;
+  } else {
+    const dlg = $('confirm');
+    $('confirm-id').textContent = preview.iaid;
+    $('confirm-word').value = '';
+    $('confirm-go').disabled = true;
+    $('confirm-word').oninput = () => { $('confirm-go').disabled = $('confirm-word').value.trim().toUpperCase() !== 'SEND'; };
+    dlg.showModal();
+    const ok = await new Promise(r => dlg.addEventListener('close', () => r(dlg.returnValue === 'yes'), { once: true }));
+    if (!ok) return;
+  }
+  const btn = $('send');
+  btn.disabled = true;
+  const label = btn.innerHTML;
+  try {
+    let parts = [];
+    if (preview.speech) {
+      try {
+        const bytes = await recordFor(preview.speech, pc => { btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Recording the message${pc ? ' ' + Math.round(pc * 100) + '%' : ''}`; });
+        parts = V.split(bytes);
+      } catch (e) {
+        console.error(e);
+        if (!confirm('The spoken message could not be recorded (' + (e.message || e) + '). Send the alert anyway, with the Morse code only?')) return;
+      }
+    }
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending';
+    const issued = new Date();
+    const a = await D.sendAlert(f.test, n => build(f, n, issued), parts);
+    counter[f.test ? 'test' : 'live'] = a.number;
+    touched = { display: false, speech: false };
+    refresh();
+    toast('Sent ' + a.iaid);
+    loadSent();
+  } catch (e) {
+    console.error(e);
+    toast(e.code === 'permission-denied' ? 'Not allowed. Check the Firestore rules and that you are an admin' : 'Not sent: ' + (e.message || e), true);
+    try { counter = await D.peekCounter(); refresh(); } catch {}
+  } finally { btn.disabled = false; btn.innerHTML = label; refresh(); }
+}
+
+async function loadSent() {
+  const box = $('sent-list');
+  let all;
+  try { all = await D.listAlerts(40); } catch (e) { box.innerHTML = '<p class="empty">Could not load sent alerts</p>'; return; }
+  if (!all.length) { box.innerHTML = '<p class="empty">Nothing sent yet</p>'; return; }
+  box.innerHTML = '<div class="items divided">' + all.map(a => {
+    const on = D.isActive(a);
+    return `<div class="item"><h3><i class="fa-solid fa-${iconFor(a.preset)}"></i><a href="alert.html?id=${encodeURIComponent(a.id)}" target="_blank">${esc(title(a))}</a>${a.test ? '<span class="item-tag">Test</span>' : '<span class="item-tag sev-extreme">Live</span>'}<span class="item-tag${on ? ' sev-minor' : ''}">${on ? 'Active' : a.status === 'ended' ? 'Ended' : 'Expired'}</span></h3>
+      <p><span class="ias-id">${esc(a.iaid)}</span><br>Sent ${esc(when(a.issuedAt))}</p>
+      ${on ? `<div class="ias-acts" style="margin-top:8px"><button class="btn-ghost" type="button" data-end="${esc(a.id)}"><i class="fa-solid fa-circle-stop"></i> End this alert</button></div>` : ''}</div>`;
+  }).join('') + '</div>';
+  box.querySelectorAll('[data-end]').forEach(b => b.onclick = async () => {
+    if (!confirm('End alert ' + b.dataset.end + ' now?')) return;
+    try { await D.endAlert(b.dataset.end); toast('Alert ended'); loadSent(); }
+    catch (e) { console.error(e); toast('Could not end the alert', true); }
+  });
+}
+
+D.onUser(u => u ? panel(u) : login());
+</script>
+</body>
+</html>

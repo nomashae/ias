@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Immediate Alert System, Republic of Nomashae</title>
+<meta name="description" content="Emergency alerts for the Republic of Nomashae, run by Nomashae National Media">
+<link rel="canonical" href="https://ias.nomashae.org/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Republic of Nomashae">
+<meta property="og:title" content="Immediate Alert System">
+<meta property="og:description" content="Emergency alerts for the Republic of Nomashae, run by Nomashae National Media">
+<meta property="og:url" content="https://ias.nomashae.org/">
+<meta property="og:image" content="https://ias.nomashae.org/brand/ias-mark-512.png">
+<meta property="og:image:alt" content="IAS logo">
+<link rel="icon" type="image/svg+xml" href="brand/ias-mark.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="brand/favicon-32.png">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
+<script src="https://www.nomashae.org/site.js"></script>
+<link rel="stylesheet" href="https://nomadui.nomashae.org/css.css">
+<link rel="stylesheet" href="ias.css">
+</head>
+
+<body>
+
+<topbar></topbar>
+
+<site-header title="Immediate Alert System" subtitle="Run by Nomashae National Media" dark-toggle></site-header>
+
+<page-layout>
+
+  <side-bar>
+    <side-section title="On this page">
+      <side-link href="#status">Current status</side-link>
+      <side-link href="#recent">Recent alerts</side-link>
+      <side-link href="#about">About the IAS</side-link>
+      <side-link href="iaid.html">IAID lookup</side-link>
+    </side-section>
+  </side-bar>
+
+  <page-main>
+
+    <nm-card id="status">
+      <div id="status-box" aria-live="polite"><p class="ias-kicker">Checking</p><p class="ias-big">Loading alerts</p></div>
+    </nm-card>
+
+    <nm-card id="recent" title="Recent alerts">
+      <div id="list"><p class="empty">Loading</p></div>
+    </nm-card>
+
+    <nm-card id="about" title="About the IAS">
+      <nm-summary icon="tower-broadcast">
+        <p>The Immediate Alert System warns people in the Republic of Nomashae when something dangerous is happening, like extreme heat or a disease outbreak. It works much like the Emergency Alert System in the US. Nomashae National Media runs it and makes sure it works</p>
+      </nm-summary>
+      <nm-items divided>
+        <nm-item icon="hashtag" title="Every alert has an IAID">A short code that says when the alert went out, what kind of emergency it is and what to do. <a href="iaid.html">How to read an IAID</a></nm-item>
+        <nm-item icon="wave-square" title="It starts with Morse code">Every alert starts with "IAS" and its IAID in Morse code, then a voice reads the message. Tests start with "IAS TEST", so you can tell them apart by ear</nm-item>
+        <nm-item icon="tv" title="Made for screens too">Each alert has a line of text that runs along the bottom of screens, and a full screen view for TVs</nm-item>
+        <nm-item icon="clock" title="Times are in CEST">The Republic uses Central European Summer Time all year</nm-item>
+        <nm-item icon="newspaper" title="Before the IAS">Warnings went out as notices in the <a href="https://nnm.nomashae.org/nmg/">Gazette</a></nm-item>
+      </nm-items>
+    </nm-card>
+
+  </page-main>
+
+</page-layout>
+
+<site-footer></site-footer>
+<nm-toast></nm-toast>
+
+<script src="https://nomadui.nomashae.org/js.js"></script>
+<script src="firebase-config.js"></script>
+<script type="module">
+import { esc, when, clock, title, nomadReady, iconFor } from './common.js';
+await nomadReady();
+const $ = id => document.getElementById(id);
+const link = a => 'alert.html?id=' + encodeURIComponent(a.id);
+const BASE = document.title;
+
+let D;
+try { D = await import('./db.js'); }
+catch (e) { fail(); throw e; }
+
+function fail() {
+  $('status').className = 'card';
+  $('status-box').innerHTML = `<p class="ias-kicker">Offline</p><p class="ias-big">Could not load alerts</p><p class="ias-sub">Check your connection and reload the page. If there is an emergency, follow official advice and call 112 if you are in danger</p>`;
+  $('list').innerHTML = '<p class="empty">Could not load alerts</p>';
+}
+
+const tags = a => {
+  const on = D.isActive(a);
+  return (a.test ? '<span class="item-tag">Test</span>' : '<span class="item-tag sev-extreme">Live</span>')
+    + `<span class="item-tag${on ? ' sev-minor' : ''}">${on ? 'Active' : a.status === 'ended' ? 'Ended' : 'Expired'}</span>`;
+};
+const item = a => `<div class="item"><h3><i class="fa-solid fa-${iconFor(a.preset)}"></i><a href="${link(a)}">${esc(title(a))}</a>${tags(a)}</h3>
+  <p><span class="ias-id">${esc(a.iaid)}</span><br>Sent ${esc(when(a.issuedAt))}</p></div>`;
+
+const big = a => `<div class="item"><h3><i class="fa-solid fa-${iconFor(a.preset)}"></i>${esc(title(a))}</h3>
+  <p>${esc(a.display)}</p>
+  <p class="ias-meta">${a.expiresAt ? 'Until ' + esc(when(a.expiresAt)) : 'Until further notice'}</p>
+  <div class="ias-acts"><a class="btn-primary${a.test ? '' : ' ias-red'}" href="${link(a)}"><i class="fa-solid fa-arrow-right"></i> Open the alert</a></div></div>`;
+
+async function load() {
+  let all;
+  try { all = await D.listAlerts(40); }
+  catch (e) { console.error(e); fail(); return; }
+  const live = all.filter(a => !a.test && D.isActive(a));
+  const test = all.filter(a => a.test && D.isActive(a));
+  const checked = `<p class="ias-meta">Checked at ${clock()}. This page checks again every minute</p>`;
+  const card = $('status'), box = $('status-box');
+  if (live.length) {
+    card.className = 'card ias-live';
+    box.innerHTML = `<p class="ias-kicker"><i class="fa-solid fa-triangle-exclamation"></i> ${live.length === 1 ? 'Active alert' : live.length + ' active alerts'}</p>
+      <p class="ias-big">Emergency alert in force</p><p class="ias-sub">Read the alert and do what it says</p>
+      <div class="items divided">${live.map(big).join('')}</div>${test.length ? '<p class="ias-meta">A test alert is also running</p>' : ''}${checked}`;
+    document.title = `(${live.length}) ${BASE}`;
+  } else if (test.length) {
+    card.className = 'card ias-test';
+    box.innerHTML = `<p class="ias-kicker"><i class="fa-solid fa-flask"></i> Test in progress</p>
+      <p class="ias-big">This is only a test</p><p class="ias-sub">There is no emergency. No action is needed</p>
+      <div class="items divided">${test.map(big).join('')}</div>${checked}`;
+    document.title = BASE;
+  } else {
+    card.className = 'card ias-clear';
+    box.innerHTML = `<p class="ias-kicker"><i class="fa-solid fa-circle-check"></i> All clear</p>
+      <p class="ias-big">No active alerts</p><p class="ias-sub">When there is an emergency, the alert will show here</p>${checked}`;
+    document.title = BASE;
+  }
+  $('list').innerHTML = all.length ? `<div class="items divided">${all.map(item).join('')}</div>` : '<p class="empty">No alerts have been sent yet</p>';
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
